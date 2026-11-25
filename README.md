@@ -18,6 +18,16 @@
 
 ### 安装
 
+**从 npm（推荐）**
+
+```
+dsh plugin --profile desktop add dsh-veneer
+```
+
+web 版把 `desktop` 换成 `web`；也可以在 DSH 里：插件管理器 → 安装 → 填 `dsh-veneer`。
+
+**从 GitHub**
+
 在 DSH 的插件管理里选「从 GitHub 安装」，填：
 
 ```

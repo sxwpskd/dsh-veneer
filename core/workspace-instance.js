@@ -223,9 +223,12 @@ export function sessionCwdOf(session) {
               scannedAt: new Date(now()).toISOString(),
               source,
               objects,
-              reason: Array.isArray(result.value.rootMissing) && result.value.rootMissing.length
-                ? '根上没有物化三项（属于宿主，本插件不动手）'
-                : '',
+              // 根 ACL 读不到不是"根归宿主"：单独给出读不到的原因，不套宿主那句话。
+              reason: result.value.status === 'root-unreadable'
+                ? '根 ACL 读不到（' + (result.value.rootError || 'acl-unreadable') + '）：无法判断是否物化'
+                : (Array.isArray(result.value.rootMissing) && result.value.rootMissing.length
+                  ? '根上没有物化三项（属于宿主，本插件不动手）'
+                  : ''),
             });
             if (result.value.command) log.info('需要修的话，在提权的 PowerShell 里跑：' + result.value.command);
             resolve(result);
@@ -459,10 +462,15 @@ export function sessionCwdOf(session) {
   // ------------------------------------------------------------------
   // 会话检查（R-12）：首条"人"的消息 → 异步扫描 → （可选）原生确认框
   // ------------------------------------------------------------------
-  /** 扫完后的后续：有缺项且 autoPrompt → 弹原生确认框。 */
+  /** 扫完后的后续：有缺项且 autoPrompt → 弹原生确认框（根 ACL 读不到不算缺项，不弹）。 */
   const afterSessionScan = async (result) => {
     if (disposed || !cfg.autoPrompt) return;
     if (!result || result.ok !== true) return;
+    // 根读不到 → 无法判断是否物化；即便 counts 异常也不弹修复框、不打"发现缺项"日志。
+    if (result.value && result.value.status === 'root-unreadable') {
+      log.info('根 ACL 读不到（' + (result.value.rootError || 'acl-unreadable') + '）：无法判断，不弹修复框');
+      return;
+    }
     const counts = (result.value && result.value.counts) || {};
     const missing = Number(counts.missing) || 0;
     if (missing <= 0) return;
@@ -690,4 +698,3 @@ export const workspacePlugin = {
     return applyChild(ctx, rawConfig);
   },
 };
-

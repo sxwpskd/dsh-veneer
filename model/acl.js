@@ -12,8 +12,8 @@ export const ITEM = Object.freeze({
   LABEL: 'label',   // Low 完整性标签
 });
 
-/** 报告版本：形状一变就升（执行侧脚本与将来的 UI 读它）。 */
-export const REPORT_VERSION = 1;
+/** 报告版本：形状一变就升（执行侧脚本与将来的 UI 读它）。v2：新增 rootError，root-unreadable。 */
+export const REPORT_VERSION = 2;
 
 /**
  * 报告在工作区里的**默认相对路径**（宿主写、面板读）。
@@ -21,11 +21,12 @@ export const REPORT_VERSION = 1;
  */
 export const REPORT_REL_PATH = 'review/veneer-state.json';
 
-/** 三种整体状态。 */
+/** 整体状态。 */
 export const STATUS = Object.freeze({
   OK: 'ok',             // 根齐、子树也都齐
   INCOMPLETE: 'incomplete', // 有对象缺三项（需要用户执行修复命令）
   ROOT_ABSENT: 'root-absent', // 根上没物化三项 → 属于宿主，本插件不动手
+  ROOT_UNREADABLE: 'root-unreadable', // 根 ACL 读不到 → 无法判断是否物化，不是 root-absent
   PARTIAL: 'partial',   // 扫不全（读不了某些子树），结论不完整
   UNSUPPORTED: 'unsupported', // 非 Windows
   UNKNOWN: 'unknown',   // 还没扫过

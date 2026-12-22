@@ -40,7 +40,7 @@ function notify() {
  *
  * @param {object} entry
  *   · `root`       工作区根（必填；空则忽略）
- *   · `status`     `ok` / `incomplete` / `root-absent` / `partial` / `failed` / `unsupported` / `unknown`
+ *   · `status`     `ok` / `incomplete` / `root-absent` / `root-unreadable` / `partial` / `failed` / `unsupported` / `unknown`
  *   · `counts`     `{checked, missing, skipped, failed}`
  *   · `scannedAt`  ISO 时间（扫描完成时间）
  *   · `reason`     失败/根归宿主等的原因

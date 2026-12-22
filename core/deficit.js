@@ -8,6 +8,7 @@
 //                **继承来的也算有**：判据只看这一位在不在，不看怎么来的。
 //   · label   —— 根是 Low 才要求子孙是 Low；根不是 Low 就整项不要求。
 //   · reparse point / 读不到 SD → 跳过，写原因，不补。
+//   · 根 ACL 读不到（sig.error 非空）→ 不下缺项结论（上层报 root-unreadable，不是 root-absent）。
 //
 // 为什么强调"继承也算"：2026-11-20 在 `D:\agent-collab-1\公共信息库\` 看到回填把**已经从根继承来的**
 // ACE 又显式补了一遍，`icacls` 里因此多出一组重复 ACE。判据按"显式/非继承"做就会复现这个毛病。
@@ -65,11 +66,15 @@ export function deficitsOf(obj, template) {
 
 /**
  * 根的判断：根缺三项 → 这是宿主的活（不是我们的），返回缺哪几项。
+ * 根 ACL 读不到（`error` 非空）→ 返回 []：读不到不是"没有"，不能据此说根上没有物化三项，
+ * 否则会把读不到误报成"属于宿主"。
  * @param {object} rootSignature
- * @returns {string[]} 根上缺的项（空数组 = 根齐了）
+ * @returns {string[]} 根上缺的项（空数组 = 根齐了，或根读不到、不下结论）
  */
 export function rootDeficits(rootSignature) {
   const sig = rootSignature || {};
+  // 读不到就无从判断；留空让上层按 rootError 单独报 root-unreadable。
+  if (typeof sig.error === 'string' && sig.error) return [];
   const missing = [];
   if (sig.cap !== true) missing.push(ITEM.CAP);
   if (sig.denyDC !== true) missing.push(ITEM.DENY_DC);

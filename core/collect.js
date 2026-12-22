@@ -3,6 +3,7 @@
 // 顺序（每一步失败都只报告，不猜）：
 //   ① 读根的签名；
 //   ② 根缺三项 → 直接 `root-absent`，**不扫子树**（宿主的活，不是我们的）；
+//      根 ACL 读不到 → 直接 `root-unreadable`，同样**不扫子树**（读不到不是"没有"，不下结论）；
 //   ③ 根齐了 → 列子树 → 逐个读签名 → 判缺 → 生成命令 → 装配报告。
 //
 // 为什么根不齐就停：根都没有物化，说明宿主那一步没跑或跑失败；这时候去补子树，等于**替宿主**做半套，
@@ -37,16 +38,22 @@ export async function collect(deps, options) {
   if (!rootRaw || !rootRaw.signature) {
     return fail('读根的安全描述符没有返回可用的签名：' + root, 'acl', CODES.ACL_OUTPUT_INVALID);
   }
+  // 读根失败时错误在对象顶层（normalizeObject 把 error 放在对象上）；签名里若有也保留。
+  // 必须并进 signature 交给 buildReport：没有它，三个布尔 false 会被误判成 root-absent。
+  const rootSig = {
+    ...rootRaw.signature,
+    error: rootRaw.error || (rootRaw.signature && rootRaw.signature.error) || null,
+  };
 
-  // ② 根缺三项 → 宿主的活；不扫子树、不生成命令
+  // ② 根缺三项 → 宿主的活；根 ACL 读不到 → 无法判断。两者都不扫子树、不生成命令
   const rootOnly = buildReport({
     root,
-    rootSignature: rootRaw.signature,
+    rootSignature: rootSig,
     objects: [],
     listErrors: [],
     meta: { scannedAt, generatedAt: now(), listLimit },
   });
-  if (rootOnly.status === 'root-absent') return ok(rootOnly);
+  if (rootOnly.status === 'root-absent' || rootOnly.status === 'root-unreadable') return ok(rootOnly);
 
   // ③ 子树
   const expanded = await deps.acl.expand({ root, limit: listLimit });
@@ -58,7 +65,7 @@ export async function collect(deps, options) {
 
   const report = buildReport({
     root,
-    rootSignature: rootRaw.signature,
+    rootSignature: rootSig,
     objects,
     listErrors,
     skipped,

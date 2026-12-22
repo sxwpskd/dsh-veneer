@@ -1,7 +1,7 @@
 // dsh-veneer —— 宿主原生确认框（A 通道：会话首条人类消息 → 扫描出缺项 → 问人要不要修）
 //
 // 浏览器面板可以自己画弹窗；但"刚打开一条会话、还没进面板"这一刻没有可用的客户端钩子，
-// 所以用**宿主原生**对话框：起 `powershell.exe` 跑 `scripts/dsh-veneer-ask.ps1`。
+// 所以用**宿主原生**对话框：起选中的 PowerShell 跑 `scripts/dsh-veneer-ask.ps1`。
 //
 // 只问一件事（2026-11-23 主人定，简化）：**现在修复吗？**
 //   · 是 = 6 → 修复全部缺项（会弹 UAC）；
@@ -17,6 +17,7 @@
 //
 // 异常边界：**永不 reject**；进程起不来 / 超时 / 退出码不认识都返回 `{ok:false, reason}`。
 import { runProcess } from '../adapter/dsh.js';
+import { resolvePowerShell, withPowerShellEnv } from '../adapter/powershell.js';
 import { scriptPathOf } from './command-path.js';
 
 /** 弹窗脚本相对包根的路径。 */
@@ -105,7 +106,7 @@ export function buildAskText(input = {}) {
  *   · `packageDir` 包根（算脚本路径）；或直接给 `scriptPath`
  *   · `execImpl`   进程注入点（签名同 `adapter/dsh.runProcess` 的 runner）
  *   · `execFileImpl` 更底层注入点（签名同 `node:child_process.execFile`）
- *   · `env` / `timeoutMs` / `title`
+ *   · `env` / `timeoutMs` / `title` / `powershell`（显式指定 shell，可选）
  * @returns {Promise<{ok:true, value:'fix'|'later', stopChecking:boolean}|{ok:false, reason:string, code:string}>}
  */
 export async function askFix(options = {}) {
@@ -124,8 +125,11 @@ export async function askFix(options = {}) {
   const text = typeof options.text === 'string' && options.text
     ? options.text
     : buildAskText({ root, missing, samples: options.samples });
+  const baseEnv = options.env && typeof options.env === 'object' ? options.env : process.env;
+  const resolved = resolvePowerShell({ powershell: options.powershell, env: baseEnv });
   const env = {
-    ...(options.env && typeof options.env === 'object' ? options.env : process.env),
+    // 对话框脚本也要跑在干净模块路径下；否则 5.1 可能连自己的 cmdlet 都找不到。
+    ...withPowerShellEnv(baseEnv, resolved),
     DSH_VENEER_ASK_ROOT: root,
     DSH_VENEER_ASK_MISSING: String(missing),
     [TEXT_ENV]: text,
@@ -143,7 +147,7 @@ export async function askFix(options = {}) {
 
   let result;
   try {
-    result = await run('powershell.exe', [...PS_ARGS, scriptPath], { env, timeout, windowsHide: true });
+    result = await run(resolved.shell, [...PS_ARGS, scriptPath], { env, timeout, windowsHide: true });
   } catch (err) {
     return { ok: false, reason: '起不来确认框进程：' + String((err && err.message) || err), code: 'ask-failed' };
   }

@@ -66,6 +66,9 @@ export function workspaceStatusRowsOf(aggregate, currentWorkspace = '') {
       tone = 'warn';
     } else if (status === 'root-absent') {
       text = '根归宿主（本插件不动手）' + (item.reason ? '：' + item.reason : '');
+    } else if (status === 'root-unreadable') {
+      text = item.reason ? String(item.reason) : '根 ACL 读不到（无法判断是否物化）';
+      tone = 'warn';
     } else if (status === 'failed') {
       text = '扫描失败：' + (item.reason || '未知原因');
       tone = 'bad';
@@ -140,6 +143,11 @@ export function describeResult(result) {
       return {
         text: '工作区根上没有物化三项（' + ((result.rootMissing || []).join(', ') || '未知') + '）——这是宿主的活',
         tone: 'muted',
+      };
+    case 'root-unreadable':
+      return {
+        text: '根 ACL 读不到（' + (result.rootError || '未知原因') + '）：无法判断是否物化',
+        tone: 'warn',
       };
     case 'partial': {
       const failed = counts.failed || 0;

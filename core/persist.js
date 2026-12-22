@@ -75,6 +75,7 @@ export function summarizeForPanel(report) {
   return {
     version: 1,
     status: String(r.status || 'unknown'),
+    rootError: typeof r.rootError === 'string' ? r.rootError : '',
     counts: r.counts || {},
     scannedAt: typeof r.scannedAt === 'number' ? r.scannedAt : null,
     generatedAt: String(r.generatedAt || ''),

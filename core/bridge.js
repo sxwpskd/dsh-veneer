@@ -60,6 +60,7 @@ export function makeResult(id, result, at = Date.now()) {
     counts: value.counts || {},
     missingItems: value.missingItems || {},
     rootMissing: Array.isArray(value.rootMissing) ? value.rootMissing : [],
+    rootError: typeof value.rootError === 'string' ? value.rootError : '',
     command: typeof value.command === 'string' ? value.command : '',
     reportPath: typeof value.reportPath === 'string' ? value.reportPath : '',
     written: value.written === true,

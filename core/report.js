@@ -18,6 +18,7 @@ export const TRUNCATED_REASON = 'list-truncated';
  * @param {object} input
  * @param {string} input.root 工作区根（绝对路径）
  * @param {object} input.rootSignature 根的签名（model/acl.js 的形状）
+ * @param {string} [input.rootError] 根读取错误（rootSignature.error 的兜底）
  * @param {Array<object>} input.objects 子对象的读取结果（不含根）
  * @param {Array<{path:string, reason:string}>} [input.listErrors] 列目录失败的子树
  * @param {Array<{path:string, reason:string}>} [input.skipped] 执行侧已跳过的对象（reparse 等）
@@ -29,10 +30,15 @@ export const TRUNCATED_REASON = 'list-truncated';
 export function buildReport(input) {
   const root = String(input.root || '');
   const rootSig = input.rootSignature || {};
-  const missingOnRoot = rootDeficits(rootSig);
-  const template = templateOf(rootSig);
-  const listErrors = Array.isArray(input.listErrors) ? input.listErrors : [];
-  const preSkipped = Array.isArray(input.skipped) ? input.skipped : [];
+  const rootError = typeof rootSig.error === 'string' && rootSig.error
+    ? rootSig.error
+    : (typeof input.rootError === 'string' && input.rootError ? input.rootError : null);
+  // 根 ACL 读不到：读不到不是"没有"。不下缺项结论、不给模板，也不采信子树/跳过/截断输入
+  //（无模板可判，且根都没读到时任何"缺项/扫不全"的说法都没有依据）。
+  const missingOnRoot = rootError ? [] : rootDeficits(rootSig);
+  const template = rootError ? null : templateOf(rootSig);
+  const listErrors = rootError ? [] : (Array.isArray(input.listErrors) ? input.listErrors : []);
+  const preSkipped = rootError ? [] : (Array.isArray(input.skipped) ? input.skipped : []);
   const meta = input.meta || {};
 
   const counts = {
@@ -45,7 +51,7 @@ export function buildReport(input) {
   const skipped = [];
   const objects = [];
 
-  for (const raw of Array.isArray(input.objects) ? input.objects : []) {
+  for (const raw of rootError ? [] : (Array.isArray(input.objects) ? input.objects : [])) {
     counts.checked += 1;
     const d = deficitsOf(raw, template);
     if (d.skip) {
@@ -68,14 +74,15 @@ export function buildReport(input) {
 
   const partialReasons = [];
   if (counts.failed > 0) partialReasons.push('list-failed');
-  if (input.truncated === true) partialReasons.push(TRUNCATED_REASON);
+  if (!rootError && input.truncated === true) partialReasons.push(TRUNCATED_REASON);
 
   return {
     version: REPORT_VERSION,
     plugin: 'dsh-veneer',
-    status: statusOf({ missingOnRoot, partialReasons, counts }),
+    status: statusOf({ missingOnRoot, rootError, partialReasons, counts }),
     root,
-    rootSignature: {
+    rootError,
+    rootSignature: rootError ? null : {
       cap: rootSig.cap === true,
       denyDC: rootSig.denyDC === true,
       label: rootSig.label === 'low' ? 'low' : (rootSig.label === 'medium' ? 'medium' : null),
@@ -88,7 +95,8 @@ export function buildReport(input) {
     objects, // 只放缺项的对象：报告是给用户看的，不是全量 ACL 快照
     skipped,
     listErrors,
-    command: typeof input.command === 'string' ? input.command : '',
+    // 根读不到时不给命令：没有缺项结论，任何修复命令都没有依据。
+    command: rootError ? '' : (typeof input.command === 'string' ? input.command : ''),
     boundary: '只保证扫描那一刻的这棵树；工作区没有 fs watcher，下一次扫描在工作区重新打开或手动触发时发生。',
     scannedAt: typeof meta.scannedAt === 'number' ? meta.scannedAt : null,
     generatedAt: typeof meta.generatedAt === 'number' ? meta.generatedAt : null,
@@ -96,8 +104,10 @@ export function buildReport(input) {
   };
 }
 
-/** 整体状态：根不全 → root-absent；扫不全 → partial；缺项 → incomplete；否则 ok。 */
-function statusOf({ missingOnRoot, partialReasons, counts }) {
+/** 整体状态：根 ACL 读不到 → root-unreadable；根不全 → root-absent；扫不全 → partial；缺项 → incomplete；否则 ok。 */
+function statusOf({ missingOnRoot, rootError, partialReasons, counts }) {
+  // 先看根读不到：此时没有缺项结论，绝不能折成 root-absent（那会把"读不到"说成属于宿主）。
+  if (typeof rootError === 'string' && rootError) return STATUS.ROOT_UNREADABLE;
   if (missingOnRoot.length > 0) return STATUS.ROOT_ABSENT;
   if (partialReasons.length > 0) return STATUS.PARTIAL;
   if (counts.missing > 0) return STATUS.INCOMPLETE;
@@ -109,6 +119,9 @@ export function summarize(report) {
   const r = report || {};
   const c = r.counts || {};
   const s = r.status || STATUS.UNKNOWN;
+  if (s === STATUS.ROOT_UNREADABLE) {
+    return '根 ACL 读不到（' + (r.rootError || '未知') + '）：无法判断是否物化';
+  }
   if (s === STATUS.ROOT_ABSENT) {
     return '根上没有物化三项（缺：' + (r.rootMissing || []).join(', ') + '）——属于宿主，本插件不动手';
   }

@@ -7,7 +7,7 @@
 //   ① 校验：对象必须在 root 下、且**当前报告里确实缺**这些项——非法则**一个进程都不起**；
 //   ② 写 `.dsh-veneer/fix-request.json`（任务：version/id/workspace/objects/at）；
 //   ③ 写 `.dsh-veneer/fix-run.ps1`（一行 `& <apply> -Root … -TaskFile … -ResultFile … -Apply`）；
-//   ④ 起 `powershell.exe … Start-Process -Verb RunAs -Wait …`（UAC 由用户确认，**不重试**）；
+//   ④ 起选中的 PowerShell … `Start-Process -Verb RunAs -Wait`（UAC 由用户确认，**不重试**）；
 //   ⑤ 读提权进程写的 `.dsh-veneer/fix-result.json` → `{ok, fixed, failed, reason?}`。
 //
 // 纪律：
@@ -17,6 +17,7 @@
 //   · 提权进程**不信任客户端**：任务里的对象在 apply 脚本里还会再校验一次是否在 root 下。
 import { resolveInsideRoot } from '../adapter/desktop.js';
 import { runProcess } from '../adapter/dsh.js';
+import { resolvePowerShell, withPowerShellEnv } from '../adapter/powershell.js';
 import { scriptPathOf, APPLY_SCRIPT } from './command-path.js';
 import { joinPath } from './persist.js';
 import { fail } from '../exception/result.js';
@@ -288,7 +289,7 @@ function normalizeFixResult(raw, resultPath, requestId) {
  *   · `packageDir`   包根（算 apply 脚本路径）；或直接给 `applyScriptPath`
  *   · `taskPath` / `resultPath` / `runPath`  覆盖默认落点（测试用）
  *   · `execImpl` / `execFileImpl`  进程注入点（测试用）
- *   · `timeoutMs` / `now`
+ *   · `timeoutMs` / `now` / `powershell`（显式指定 shell，可选）
  * @returns {Promise<{ok:boolean, id?:string, total?:number, success?:number, fixed?:number, failed?:number,
  *   failures?:Array<{path:string, items:string[], reason:string}>, cancelled?:boolean, reason?:string,
  *   code?:string, resultPath?:string}>}
@@ -371,8 +372,10 @@ export async function runFix(options = {}) {
       writeFixResult(fs, root, { id, total, success: 0, failed: 0, failures: [], cancelled: false, ...fields }, resultPath);
     } catch { /* 兜底写不进去也不能盖住真正的失败原因 */ }
   };
+  const resolved = resolvePowerShell({ powershell: options.powershell });
   const innerArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', runPath];
-  const command = 'Start-Process -Verb RunAs -Wait -WindowStyle Hidden -FilePath powershell.exe -ArgumentList '
+  const command = 'Start-Process -Verb RunAs -Wait -WindowStyle Hidden -FilePath ' + psSingleQuote(resolved.shell)
+    + ' -ArgumentList '
     + innerArgs.map(psSingleQuote).join(',');
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command];
   const timeout = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : FIX_TIMEOUT_MS;
@@ -381,7 +384,12 @@ export async function runFix(options = {}) {
     : (cmd, argv, opts) => runProcess(cmd, argv, opts, options.execFileImpl);
   let launched;
   try {
-    launched = await run('powershell.exe', args, { timeout, windowsHide: true });
+    // 外层必须用隔离后的 PSModulePath；提权的 Start-Process 默认继承这份 env，内层也就干净了。
+    launched = await run(resolved.shell, args, {
+      timeout,
+      windowsHide: true,
+      env: withPowerShellEnv(process.env, resolved),
+    });
   } catch (err) {
     const reason = '起不来提权进程：' + String((err && err.message) || err);
     writeFallback({ failed: total, cancelled: true, reason: '用户取消提权（' + reason + '）' });

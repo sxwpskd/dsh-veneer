@@ -1,5 +1,25 @@
 # 更新日志
 
+## 0.4.13 — 2026-12-22（本地修复，未发布/未安装）
+
+修 2026-12-07 真机复盘的两处缺陷（`D:\dsh-demo` 物化成功后，插件仍报 `root-absent` 并把原因说成"属于宿主"）：
+
+### 读 ACL：兼容 PowerShell 7 / 5.1，隔离模块路径（R-14）
+- 新增 `adapter/powershell.js`：**优先 `pwsh.exe`（7+），找不到回退 Windows PowerShell 5.1**；给子进程的 `PSModulePath` 只保留该版本自己的模块目录（5.1 → `…\WindowsPowerShell\v1.0\Modules`；7 → `pwsh.exe` 同级的 `Modules`），并大小写不敏感地替换掉宿主继承来的同名键。
+- `adapter/acl.js`（inspect/expand）、`core/ask-native.js`（会话弹窗）、`core/fix.js`（UAC 提权：外层与 `Start-Process` 内层都指向所选 shell）三处统一走它。
+- 修掉「5.1 继承了 PS7 的模块目录 → `Get-Acl` `CommandNotFoundException` → 读不到 ACL 被当成没有」。
+
+### 报告：根读不到 → `root-unreadable`，不再折成 `root-absent`（R-15）
+- `REPORT_VERSION` 1→2；报告新增 `rootError` 字段，`STATUS` 新增 `root-unreadable`。
+- 根签名带 `error` 时：`rootMissing=[]`、`rootSignature=null`、`template=null`、不扫子树、不给修复命令；`summarize` 说「根 ACL 读不到（原因）：无法判断是否物化」。
+- `scan` / `bridge` / 面板小摘要 / 聚合 `reason` / 面板 `describeResult`、`workspaceStatusRowsOf`（及重建的 `lib/client.js`）同口径；`root-unreadable` 不触发会话修复弹窗。
+- 真正的 `root-absent`（根缺三项）与对象级 `acl-unreadable`（skipped）语义不变。
+
+### 回归
+- `veneer-test` **170**、`veneer-v2-test` **47**、`veneer-log-test` **113**；全套 20 套全绿（client `src=7b4bd6c3810e`，边界检查通过）。
+- `windows-live-test`：脏 `PSModulePath` 下 5.1 探针读得出；豆包捆绑 `pwsh` 7 下 inspect / apply 干跑 / WinForms 程序集加载通过（ask 弹窗未人工点击）；默认 13 过 + 2 跳过（无 pwsh 7 在 PATH/标准位置），`--pwsh <路径>` 时 16 过。
+- **未提交 / 未推送 / 未安装**；本机 profile 仍为 0.4.12。安装后真机验收待主人。
+
 ## 0.4.12 — 2026-11-23（已发布 npm 2026-11-25）
 
 **首次发布到 npm**：`dsh-veneer@0.4.12`（52 个文件 / 844289 B，dist-tag `latest`）。此前只走 Git + tag，npm 上只有一枚占位版 `0.0.0-stage`。发布前把 `private: true` 去掉、补 `repository` / `homepage` / `bugs`。

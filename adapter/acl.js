@@ -27,8 +27,9 @@ import { execFile } from 'node:child_process';
 import { CODES } from '../exception/codes.js';
 import { fail, ok, isFail } from '../exception/result.js';
 import { normalizeObject } from '../model/acl.js';
+import { resolvePowerShell, withPowerShellEnv } from './powershell.js';
 
-/** Windows 上 powershell.exe 的默认参数：不载 profile、不交互、放行脚本。 */
+/** PowerShell（7 / 5.1 通用）的默认参数：不载 profile、不交互、放行脚本。 */
 const PS_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command'];
 
 /** 载荷环境变量的名字（脚本读它；名字一起改）。 */
@@ -44,7 +45,9 @@ const PAYLOAD_ENV = 'DSH_VENEER_INPUT';
 export function createAclReader(options = {}) {
   const run = typeof options.execFileImpl === 'function' ? options.execFileImpl : execFile;
   const timeout = typeof options.timeoutMs === 'number' ? options.timeoutMs : 60000;
-  const shell = typeof options.powershell === 'string' ? options.powershell : 'powershell.exe';
+  // 统一由适配层选 shell：优先 pwsh 7，找不到回退 5.1；显式 powershell 仍然优先。
+  const resolved = resolvePowerShell({ powershell: options.powershell });
+  const shell = resolved.shell;
   const scriptPath = typeof options.scriptPath === 'string' ? options.scriptPath : '';
 
   /** 起一次只读子进程，返回解析后的 JSON。 */
@@ -64,7 +67,8 @@ export function createAclReader(options = {}) {
       // **载荷用 base64 + 环境变量传**（两条 PS 5.1 实测，见文件头）：base64 只含 ASCII，
       // 环境变量不经过任何命令行引号层，`& '<脚本>'` 里读得到的只有它。
       const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64');
-      const env = { ...process.env };
+      // 不能把宿主的 PSModulePath 原样传下去：pwsh 7 的模块目录会让 5.1 找不到 Get-Acl。
+      const env = withPowerShellEnv(process.env, resolved);
       env[PAYLOAD_ENV] = encoded;
       child = run(shell, [...PS_ARGS, '& "' + scriptPath + '"'], {
         env,
